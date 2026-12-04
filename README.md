@@ -26,17 +26,17 @@ A small always-on-top Windows widget for your workday:
 
 | Button | What it does |
 |---|---|
-| 🎵 Music note | Open the Spotify library window |
+| 🎵 Music note | Open the Spotify library window (in the AI and music window) |
 | ☕ Cup | Turn Caffeine on/off |
-| ▤ Layout | Switch between the full widget and **Clock only** |
+| ▤ Layout | Show or hide the **AI and music** window. With one window: switch between the full widget and **Clock only** |
 | ⚙ Gear | Open Settings |
-| – Minus | Hide to the tray |
+| – Minus | Hide that window to the tray |
 
-**Tray menu:** Show widget · Settings · Spotify library · Caffeine keep-awake · Quit
+**Tray menu:** Spotify library · Show widget · AI and music window · Settings · Caffeine keep-awake · Quit
 
-**Separate countdown window** (Settings → Appearance, on by default): the countdown and F1 car get their own small window, and AI usage and Spotify move to a second **AI and music** window. Move, hide (–) or show each one on its own; *Show widget* in the tray brings both back. Turn it off to go back to one window.
+**Two windows** (default): the countdown and F1 car sit in their own small window, and AI usage and Spotify sit in a second **AI and music** window that opens just below it the first time and then remembers where you put it. Move or hide each one on its own. *Show widget* in the tray brings both back. To go back to a single window, turn off **Settings → Appearance → Separate countdown window**.
 
-**Layouts** (Settings → Appearance):
+**Layouts** (Settings → Appearance). *Clock only* applies only with a single window:
 
 | Layout | Shows |
 |---|---|
@@ -166,12 +166,12 @@ Sources: [JYP official notice (2016-09-23)](https://twice.jype.com/Mobile/Notice
 
 | Tab | Contains |
 |---|---|
-| Appearance | Theme (System / Dark / Light), layout, width, text size, opacity, AI rotation speed, always on top, reduce motion |
+| Appearance | Theme (System / Dark / Light), layout, width, text size, opacity, AI rotation speed, always on top, reduce motion, F1 car, separate countdown window |
 | Work & overtime | Work hours, lunch, workdays, overtime, pay and currency |
 | Caffeine | Mode, auto-start, auto-stop, pause rules, mouse movement |
 | AI workspace | Show/hide each card, card order, refresh interval, *Test connections* |
 | Music & fan effects | Spotify on/off, artist themes, fan effects, connect/disconnect |
-| System & alerts | Launch at startup, close to tray, break reminders |
+| System & alerts | Launch at startup, close to tray, break reminders, "Box, box" radio call and a button to play it |
 | Diagnostics & backup | Connection details, export/import settings |
 
 **Privacy:** everything stays on your PC. Settings are kept in your Windows user profile, sign-in secrets are encrypted by Windows when possible, and exported settings never include tokens.
@@ -186,6 +186,9 @@ Sources: [JYP official notice (2016-09-23)](https://twice.jype.com/Mobile/Notice
 | Claude shows **Cached** | The last refresh failed, so the last good reading is shown. If every sign-in is rate limited, the card says when it will retry |
 | Codex card shows an error | Install the Codex desktop app and sign in |
 | Antigravity card shows an error | Open Antigravity so its local connection is available |
+| The AI and music window is missing | Click ▤ on the countdown window, or pick *AI and music window* in the tray menu |
+| No "Box, box" voice, only the chirp | The voice uses Windows text-to-speech (System.Speech). Check that a Windows voice is installed in Settings → Time & language → Speech |
+| Claude still shows a limit you just reset | Click **Refresh** on the card. It fetches straight away (at most once every 30 seconds) |
 | An AI card is missing | By default it follows its desktop app. Open the app, or set the card to **Always show** |
 | Spotify buttons do nothing | Needs Spotify Premium and an active device. Open Spotify, then pick the device in the library |
 | Spotify library shows a permission error | Reconnect Spotify in **Settings → Music** |
@@ -211,14 +214,14 @@ npm run build:installer  # → dist/installer/WorkCountdownWidgetSetup.exe
 
 | Command | Covers |
 |---|---|
-| `npm test` | Settings validation and migration, countdown stages and overnight shifts, Caffeine, Codex app detection, TWICE name parsing, Spotify services (fake HTTP) |
-| `npm run test:ui` | A real Electron window in a temporary profile: AI cards, themes, layouts, settings, keep-awake, Spotify and TWICE effects. Screenshots go to `dist/verification`. No real accounts are used. |
+| `npm test` | Settings validation and migration, countdown stages and overnight shifts, F1 car views, Claude refresh timing, Caffeine, Codex app detection, TWICE name parsing, Spotify services (fake HTTP) |
+| `npm run test:ui` | A real Electron window in a temporary profile: AI cards, themes, layouts, the F1 car and pit stop, the *Play "Box, box"* button, separate windows, settings, keep-awake, Spotify and TWICE effects. Screenshots go to `dist/verification`. No real accounts are used. |
 
 **Project layout**
 
 ```
 src/        App windows, services and AI providers
-  core/     Settings, schedule, AI visibility, Caffeine, Spotify and TWICE logic
+  core/     Settings, schedule, F1 car views, AI visibility, Caffeine, Spotify and TWICE logic
 scripts/    Build, packaging and smoke-test scripts
 tests/      Unit tests
 ```
