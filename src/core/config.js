@@ -9,7 +9,8 @@ const defaults = {
   enableKeepAwake: false, autoCaffeineWorkday: true, caffeineMode: 'display', caffeineDuration: 'workday', runCaffeineApp: true,
   mouseJiggle: false, jiggleMinutes: 3, pauseOnLock: true, pauseOnBattery: false,
   showSpotify: true, artistThemes: true, fanEffects: true, reduceMotion: false,
-  restMinutes: 30, enableRest: true,
+  restMinutes: 30, enableRest: true, f1Car: true, boxSound: true, splitWindows: true,
+  panelX: null, panelY: null,
   credentials: {}, x: null, y: null
 };
 function normalizeConfig(input = {}) {
@@ -38,6 +39,7 @@ function normalizeConfig(input = {}) {
   c.aiOrder = [...new Set([...(Array.isArray(c.aiOrder)?c.aiOrder:[]), ...defaults.aiOrder])].filter(id=>defaults.aiOrder.includes(id));
   c.collapsedAI = (Array.isArray(c.collapsedAI)?c.collapsedAI:[]).filter(id=>defaults.aiOrder.includes(id));
   c.x = Number.isFinite(c.x) ? c.x : null; c.y = Number.isFinite(c.y) ? c.y : null;
+  c.panelX = Number.isFinite(c.panelX) ? c.panelX : null; c.panelY = Number.isFinite(c.panelY) ? c.panelY : null;
   return c;
 }
 module.exports={defaults,normalizeConfig};

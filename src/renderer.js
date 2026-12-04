@@ -1,13 +1,21 @@
 const {ipcRenderer}=require('electron');
 const {schedule}=require('./core/schedule');
 const {visibleAI}=require('./core/ai');
+const {raceView,nextShiftText}=require('./core/race');
+const {playBoxRadio}=require('./boxRadio');
 let state={config:ipcRenderer.sendSync('get-config'),snapshot:{providers:{}},activeApps:{},caffeine:{}};
-let otStarted=null,clockTimer,activeAIId=null,carouselHovered=false,lastCarouselChange=Date.now();
+let breakUntil=0,otStarted=null,clockTimer,activeAIId=null,carouselHovered=false,lastCarouselChange=Date.now();
 const $=id=>document.getElementById(id);
+// This page runs in the countdown window (role main) and, when the windows are
+// split, again in the AI and music window (role panel).
+const role=new URLSearchParams(location.search).get('role')==='panel'?'panel':'main';
 function theme(dark){document.documentElement.dataset.theme=state.config.theme==='system'?(dark?'dark':'light'):state.config.theme;document.body.classList.toggle('light-mode',document.documentElement.dataset.theme==='light');}
 function configure(){
  const c=state.config;theme(state.dark);
- document.body.dataset.layout=c.layout;document.body.dataset.aiLayout=c.aiLayout;
+ document.body.dataset.view=role==='panel'?'panel':c.splitWindows?'clock':'full';
+ $('layoutToggle').title=$('layoutToggle').ariaLabel=document.body.dataset.view==='clock'?'Show or hide AI and music':'Toggle compact layout';
+ // "Clock only" would empty the AI window, so split windows use the standard layout.
+ document.body.dataset.layout=c.splitWindows&&c.layout==='compact'?'standard':c.layout;document.body.dataset.aiLayout=c.aiLayout;
  document.documentElement.style.setProperty('--font-scale',c.fontScale);
  document.body.classList.toggle('reduce-motion',c.reduceMotion);
  document.body.classList.toggle('no-fan-effects',!c.fanEffects);
@@ -81,18 +89,31 @@ function tick(){
  const title=ot?'Overtime':s.phase==='lunch'?'Lunch ends in':s.stage==='lunch'?'Lunch starts in':s.stage==='home'?'Time until home':'Next shift starts in';
  const display=ot?hms(now-otStarted):s.target?hms(s.target-now):'Day off';
  $('phaseLabel').textContent=title;$('clock').textContent=display;
- document.querySelector('.brand').textContent=display;
+ document.querySelector('.brand').textContent=role==='panel'?'AI and music':display;
  document.querySelector('.brand').title=title+' · '+c.startTime+' — '+c.endTime;
  const activeStage=ot?'home':s.stage;
  for(const stage of document.querySelectorAll('#stageStrip [data-stage]')){
   const active=stage.dataset.stage===activeStage;stage.classList.toggle('active',active);stage.setAttribute('aria-current',active?'step':'false');
  }
  $('stageStrip').dataset.phase=s.phase;$('stageStrip').title=title;
+ if(role==='main')renderRace(now,c,s,ot);
  if(!carouselHovered&&!document.hidden&&Date.now()-lastCarouselChange>=c.carouselSeconds*1000)cycleAI(1);
  $('scheduleLabel').textContent=c.startTime+' — '+c.endTime;$('progressLabel').textContent=Math.round(s.progress)+'%';$('workProgress').style.width=s.progress+'%';
  $('otActions').hidden=!c.enableOt||(['work','lunch'].includes(s.phase)&&!ot);$('otButton').textContent=ot?'Stop overtime':'Start overtime';
  const rate=c.salaryType==='hourly'?c.hourlyRate:c.monthlySalary/(c.workDaysPerMonth*c.workHoursPerDay);
  $('otPay').textContent=ot?new Intl.NumberFormat('en-GB',{style:'currency',currency:c.currency}).format((now-otStarted)/3600000*rate*c.otMultiplier):'';
+}
+function renderRace(now,c,s,ot){
+ const race=$('race');race.hidden=!c.f1Car;document.body.classList.toggle('f1-track',!!c.f1Car);
+ if(!c.f1Car){delete document.body.dataset.race;return;}
+ const view=raceView(now,c,s,{overtime:ot,breakUntil});
+ race.dataset.mode=view.mode;document.body.dataset.race=view.mode;race.style.setProperty('--p',view.progress.toFixed(4));
+ $('racePitLabel').textContent=view.label||'PIT';
+ race.title=({run:'Racing to the end of your shift',pit:view.label==='BOX BOX'?'Stand-up break':'Lunch break',finish:'Shift finished',grid:'Waiting for the shift to start',garage:'Rest day'})[view.mode];
+ if(view.mode==='garage'){
+  const next=nextShiftText(now,view.next);$('raceNote').replaceChildren(element('span','',next.when),element('span','',next.until));
+  document.querySelector('.brand').textContent='Rest day';
+ }
 }
 function updateCarousel(){
  const cards=[...document.querySelectorAll('.ai-card')];
@@ -118,11 +139,13 @@ $('headerCaffeine').onclick=()=>ipcRenderer.send('toggle-caffeine');
 $('settingsButton').onclick=()=>ipcRenderer.send('open-settings');
 $('hideButton').onclick=()=>ipcRenderer.send('hide-widget');
 $('caffeineToggle').onclick=()=>ipcRenderer.send('toggle-caffeine');
-$('layoutToggle').onclick=()=>ipcRenderer.invoke('save-settings',{layout:state.config.layout==='compact'?'standard':'compact'});
+// In the countdown window of split mode, ▤ shows or hides the AI and music window.
+$('layoutToggle').onclick=()=>document.body.dataset.view==='clock'?ipcRenderer.send('toggle-panel'):ipcRenderer.invoke('save-settings',{layout:state.config.layout==='compact'?'standard':'compact'});
 $('otButton').onclick=()=>{otStarted=otStarted===null?Date.now():null;tick();};
 $('refreshAI').onclick=async()=>{const b=$('refreshAI');b.disabled=true;b.textContent='Loading';try{await ipcRenderer.invoke('refresh-quota');}finally{b.disabled=false;b.textContent='Refresh';}};
 ipcRenderer.on('widget-state',(_,next)=>{state=next;configure();});
 ipcRenderer.on('caffeine-state',(_,value)=>{state.caffeine=value;renderCaffeine();});
+ipcRenderer.on('box-box',(_,event)=>{if(role!=='main')return;if(!event?.test)breakUntil=Date.now()+60000;if(event?.test||state.config.boxSound)playBoxRadio();tick();});
 ipcRenderer.on('system-theme',(_,dark)=>{state.dark=dark;theme(dark);});
 ipcRenderer.invoke('get-state').then(next=>{state=next;configure();});
 new ResizeObserver(()=>ipcRenderer.send('resize-widget',$('shell').getBoundingClientRect().height)).observe($('shell'));

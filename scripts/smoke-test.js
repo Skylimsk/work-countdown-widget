@@ -4,7 +4,7 @@ const root=path.join(__dirname,'..'),out=path.join(root,'dist','verification');
 fs.mkdirSync(out,{recursive:true});
 process.env.WIDGET_SMOKE_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'workday-v3-smoke-'));
 app.setPath('userData',process.env.WIDGET_SMOKE_DIR);
-fs.writeFileSync(path.join(process.env.WIDGET_SMOKE_DIR,'user-config.json'),JSON.stringify({schemaVersion:3,theme:'system',autoStart:false,enableKeepAwake:false}));
+fs.writeFileSync(path.join(process.env.WIDGET_SMOKE_DIR,'user-config.json'),JSON.stringify({schemaVersion:3,theme:'system',autoStart:false,enableKeepAwake:false,splitWindows:false}));
 require('../src/main');
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const errors=[];
@@ -18,7 +18,7 @@ async function run(){
  assert.equal(await evaluate("document.querySelectorAll('#stageStrip [data-stage]').length"),3,'Three countdown stages render');
  assert.equal(await evaluate("document.querySelectorAll('#stageStrip .active').length"),1,'One countdown stage is active');
  assert(await evaluate("['start','lunch','home'].includes(document.querySelector('#stageStrip .active').dataset.stage)"),'Active countdown stage is valid');
- const fixture={config:require('../src/core/config').normalizeConfig({schemaVersion:3,theme:'system',width:350,enableKeepAwake:false,showSpotify:true}),activeApps:{codex:true,antigravity:true,claude:true},dark:true,caffeine:{enabled:false},snapshot:{updatedAt:new Date().toISOString(),providers:{}}};
+ const fixture={config:require('../src/core/config').normalizeConfig({schemaVersion:3,theme:'system',width:350,enableKeepAwake:false,showSpotify:true,splitWindows:false}),activeApps:{codex:true,antigravity:true,claude:true},dark:true,caffeine:{enabled:false},snapshot:{updatedAt:new Date().toISOString(),providers:{}}};
  for(const id of ['codex','claude','antigravity_gemini','antigravity_claude_gpt'])fixture.snapshot.providers[id]={status:'ok',metrics:{session:{remaining:52,resetAt:new Date(Date.now()+3600000).toISOString()},weekly:{remaining:88,resetAt:new Date(Date.now()+86400000).toISOString()}}};
  await evaluate("require('electron').ipcRenderer.emit('widget-state',null,"+JSON.stringify(fixture)+")");
  assert.equal(await evaluate("document.querySelectorAll('.ai-card').length"),3);
@@ -69,7 +69,16 @@ async function run(){
  await evaluate("require('electron').ipcRenderer.emit('spotify-update',null,{running:true,track:'Feel Special',artist:'TWICE',paused:true})");
  assert.equal(await evaluate("getComputedStyle(document.getElementById('spotifyBar')).display"),'none');
  await capture(main,'widget-carousel.png');
- assert(main.getBounds().height<=220,'Discreet widget height without music');
+ // The F1 car track adds about 25px above the stage labels.
+ assert(main.getBounds().height<=250,'Discreet widget height without music: '+main.getBounds().height);
+ assert.equal(await evaluate("document.getElementById('race').hidden"),false,'F1 car track is shown');
+ assert(['run','pit','finish','grid','garage'].includes(await evaluate("document.getElementById('race').dataset.mode")),'F1 car has a view');
+ await evaluate("require('electron').ipcRenderer.emit('box-box',null,{test:false})");
+ assert.equal(await evaluate("breakUntil>Date.now()"),true,'Break reminder starts a pit stop');
+ await capture(main,'widget-f1-pit.png');
+ await evaluate("clearInterval(clockTimer);const r=document.getElementById('race');r.dataset.mode='garage';document.body.dataset.race='garage';document.querySelector('.brand').textContent='Rest day';document.getElementById('raceNote').innerHTML='<span>Next shift Mon 09:00</span><span>in 1d 14h</span>'");
+ await capture(main,'widget-f1-garage.png');
+ await evaluate("breakUntil=0;clockTimer=setInterval(tick,1000);tick()");
  await evaluate("Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});state.config.carouselSeconds=3;carouselHovered=false;lastCarouselChange=Date.now()");
  const selected=await evaluate("document.querySelector('.ai-card:not([hidden])').dataset.provider");
  await delay(4200);
@@ -99,6 +108,18 @@ async function run(){
  assert.equal(result.config.enableKeepAwake,true);
  await evaluate("require('electron').ipcRenderer.send('toggle-caffeine')");await delay(200);
  assert.equal((await evaluate("require('electron').ipcRenderer.invoke('get-state')")).caffeine.active,false);
+ // Settings → System & alerts → Play "Box, box" reaches the countdown window and plays the radio call.
+ await evaluate("window.__boxCalls=[];require('electron').ipcRenderer.on('box-box',(_,e)=>window.__boxCalls.push(e));true");
+ await settings.webContents.executeJavaScript("document.querySelector('[data-tab=system]').click()");
+ const boxButton=await settings.webContents.executeJavaScript("[...document.querySelectorAll('#panel-system button')].some(b=>b.textContent==='Play \"Box, box\"')");
+ assert.equal(boxButton,true,'Settings has a Play Box box button');
+ assert.equal(await settings.webContents.executeJavaScript("document.getElementById('boxSound').checked"),true,'Box box sound is on by default');
+ await settings.webContents.executeJavaScript("[...document.querySelectorAll('#panel-system button')].find(b=>b.textContent==='Play \"Box, box\"').click()");
+ await delay(400);
+ assert.deepEqual(await evaluate("window.__boxCalls"),[{test:true}],'Play Box box reaches the widget once');
+ assert.equal(await evaluate("breakUntil"),0,'A sound test does not start a pit stop');
+ const voice=await evaluate("require('electron').ipcRenderer.invoke('box-box-voice').then(b=>b?b.length:0)");
+ assert(voice>1000,'Windows speech made the Box box voice');
 
  await settings.webContents.executeJavaScript("document.querySelector('[data-tab=appearance]').click()");
  settings.setSize(600,650);await delay(300);
@@ -160,9 +181,28 @@ async function run(){
  await capture(library,'spotify-artists.png');
 
  assert(await lib("document.documentElement.scrollWidth<=innerWidth"));
+ // Separate windows: the countdown in one, AI and Spotify in another.
+ await evaluate("require('electron').ipcRenderer.invoke('save-settings',{splitWindows:true})");await delay(2500);
+ const panel=BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().includes('role=panel'));
+ assert(panel,'AI and music window exists');
+ assert.equal(await evaluate("document.body.dataset.view"),'clock','Countdown window shows only the clock');
+ assert.equal(await evaluate("getComputedStyle(document.getElementById('aiSection')).display"),'none');
+ assert.equal(await evaluate("document.getElementById('race').hidden"),false,'F1 track stays in the countdown window');
+ assert.equal(await panel.webContents.executeJavaScript("document.body.dataset.view"),'panel');
+ assert.equal(await panel.webContents.executeJavaScript("getComputedStyle(document.querySelector('.countdown')).display"),'none','AI window has no countdown');
+ await panel.webContents.executeJavaScript("require('electron').ipcRenderer.emit('widget-state',null,"+JSON.stringify({...fixture,activeApps:{codex:true,antigravity:true,claude:true},config:{...fixture.config,splitWindows:true}})+")");
+ assert.equal(await panel.webContents.executeJavaScript("document.querySelectorAll('.ai-card').length>0"),true,'AI window shows the AI cards');
+ await capture(main,'widget-split-countdown.png');await capture(panel,'widget-split-panel.png');
+ panel.hide();await evaluate("document.getElementById('layoutToggle').click()");await delay(400);
+ assert.equal(panel.isVisible(),true,'▤ in the countdown window opens the AI and music window');
+ await evaluate("document.getElementById('layoutToggle').click()");await delay(400);
+ assert.equal(panel.isVisible(),false,'▤ hides it again');
+ assert(main.getBounds().height<=110,'Countdown window is small: '+main.getBounds().height);
+ await evaluate("require('electron').ipcRenderer.invoke('save-settings',{splitWindows:false})");await delay(800);
+ assert(!BrowserWindow.getAllWindows().some(w=>!w.isDestroyed()&&w.webContents.getURL().includes('role=panel')),'Turning split off closes the AI window');
  assert.equal(errors.length,0,errors.join('\n'));
 
- fs.writeFileSync(path.join(out,'smoke.json'),JSON.stringify({passed:true,checks:['three AI cards','single/no AI visibility','system light theme','Spotify/TWICE content','settings window','settings save','real OS Caffeine start/stop','TWICE timed roll call','fan effects off','single visible AI with manual carousel navigation','automatic rotation and hover pause','Spotify hidden when paused','height under 220px','compact layout','English settings at minimum width'],rendererErrors:errors},null,2));
+ fs.writeFileSync(path.join(out,'smoke.json'),JSON.stringify({passed:true,checks:['three AI cards','single/no AI visibility','system light theme','Spotify/TWICE content','settings window','settings save','real OS Caffeine start/stop','TWICE timed roll call','fan effects off','single visible AI with manual carousel navigation','automatic rotation and hover pause','Spotify hidden when paused','height under 250px with F1 track','Box box settings test button','separate countdown and AI windows','compact layout','English settings at minimum width'],rendererErrors:errors},null,2));
  app.quit();
 }
 run().catch(e=>{fs.writeFileSync(path.join(out,'smoke-error.txt'),e.stack+'\n'+errors.join('\n'));console.error(e);app.exit(1);});
