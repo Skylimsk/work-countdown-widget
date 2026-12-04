@@ -7,7 +7,7 @@ const sections=[
  ['layout','Widget layout','select',[['standard','AI carousel'],['compact','Clock only'],['music','Music focus']]],
  ['width','Window width','number',230,500],['fontScale','Text scale','number',0.9,1.3,0.05],['opacity','Opacity','number',0.65,1,0.05],
  ['carouselSeconds','AI rotation (seconds)','number',3,30],
- ['alwaysOnTop','Always on top','checkbox'],['reduceMotion','Reduce motion','checkbox']]],
+ ['alwaysOnTop','Always on top','checkbox'],['reduceMotion','Reduce motion','checkbox'],['f1Car','F1 car on the countdown track','checkbox'],['splitWindows','Separate countdown window (AI and music in their own window)','checkbox']]],
  ['work','Work & overtime','Uses your local time zone and supports overnight shifts.',[
  ['startTime','Work starts','time'],['endTime','Work ends','time'],['enableLunch','Lunch break','checkbox'],
  ['lunchStart','Lunch starts','time'],['lunchEnd','Lunch ends','time'],['enableOt','Overtime tracking','checkbox'],
@@ -31,7 +31,7 @@ const sections=[
  ['fanEffects','TWICE chant & song effects','checkbox']]],
  ['system','System & alerts','Startup, tray behavior and break reminders.',[
  ['autoStart','Launch at startup','checkbox'],['closeToTray','Close to system tray','checkbox'],
- ['enableRest','Break reminders','checkbox'],['restMinutes','Reminder interval (min)','number',5,180]]],
+ ['enableRest','Break reminders','checkbox'],['restMinutes','Reminder interval (min)','number',5,180],['boxSound','"Box, box" radio call on breaks','checkbox']]],
  ['diagnostics','Diagnostics & backup','Inspect connections and back up preferences. Exports exclude tokens and secrets.',[]]
 ];
 function value(key){return key.split('.').reduce((o,k)=>o?.[k],config);}
@@ -56,6 +56,7 @@ const weekdays=document.createElement('div');weekdays.className='status-box';wee
 function button(parent,label,handler){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=handler;parent.append(b);return b;}
 const caffeineBox=document.createElement('div');caffeineBox.className='status-box';caffeineBox.id='caffeineStatus';$('panel-caffeine').append(caffeineBox);
 button($('panel-caffeine'),'Toggle now',async()=>{const s=await ipcRenderer.invoke('toggle-caffeine-now');$('enableKeepAwake').checked=s.enabled;config.enableKeepAwake=s.enabled;});
+button($('panel-system'),'Play "Box, box"',()=>ipcRenderer.send('test-box-box'));
 button($('panel-music'),'Browse Spotify library',()=>ipcRenderer.send('open-spotify-playlists'));
 const musicBox=document.createElement('div');musicBox.className='status-box';musicBox.id='spotifyStatus';$('panel-music').append(musicBox);
 button($('panel-music'),'Connect Spotify',async(e)=>{const b=e.target;b.disabled=true;musicBox.textContent='Complete Spotify sign-in in your browser…';try{const r=await ipcRenderer.invoke('spotify-connect');musicBox.textContent=r?.success?'Spotify connected':'Connection not completed. Please retry.';}finally{b.disabled=false;}});

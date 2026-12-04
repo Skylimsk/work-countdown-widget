@@ -11,10 +11,10 @@ function merge(id,result){
  if(cache[id]&&!['not_authenticated','not_configured'].includes(result.status))return {...result,status:'unavailable',metrics:cache[id].metrics,lastKnownGoodAt:cache[id].updatedAt};
  return result;
 }
-async function fetchClaudeQuota(){
+async function fetchClaudeQuota({force=false}={}){
  if(pending)return pending;
  pending=(async()=>{
- const jobs=await Promise.allSettled([fetchClaudeProvider(),fetchAntigravityProviders(),fetchCodexProvider()]);
+ const jobs=await Promise.allSettled([fetchClaudeProvider({force}),fetchAntigravityProviders(),fetchCodexProvider()]);
  const fallback={status:'error',metrics:{},error:'Provider request failed'};
  const [claude,ag,codex]=jobs.map(j=>j.status==='fulfilled'?j.value:fallback);
  const providers={claude:merge('claude',claude),codex:merge('codex',codex),

@@ -16,19 +16,23 @@ const {Caffeine}=require('./core/caffeine');
 const {CaffeineApp}=require('./core/caffeineApp');
 const {getSpotifyNowPlaying,spotifyPlayPause,spotifyNext,spotifyPrev}=require('./spotifyService');
 const spotifyAuth=require('./spotifyAuth');
-let mainWindow,settingsWindow,playlistWindow,tray,quitting=false,scanPending=false,quotaBusy=false,quotaAt=0;
+let panelReady=false,mainWindow,panelWindow,panelMoveTimer,settingsWindow,playlistWindow,tray,quitting=false,scanPending=false,quotaBusy=false,quotaAt=0;
 let snapshot={providers:{}},activeApps={},caffeineState={},moveTimer,restAt=Date.now(),lastCaffeineEnabled;
 const smokeDir=process.env.WIDGET_SMOKE_DIR;
 if(smokeDir){app.setPath('userData',smokeDir);app.commandLine.appendSwitch('disable-gpu');}
 if(!app.requestSingleInstanceLock()){app.quit();process.exit(0);}
-app.on('second-instance',()=>mainWindow?.show());
-const broadcast=(channel,data)=>{for(const win of [mainWindow,settingsWindow,playlistWindow])if(win&&!win.isDestroyed())win.webContents.send(channel,data);};
+app.on('second-instance',()=>showWidgets());
+const widgetWindows=()=>[mainWindow,panelWindow].filter(win=>win&&!win.isDestroyed());
+function showWidgets(){for(const win of widgetWindows())win.show();}
+// Spotify updates go to every widget window; the countdown window ignores them when split.
+function sendWidgets(channel,data){for(const win of widgetWindows())win.webContents.send(channel,data);}
+const broadcast=(channel,data)=>{for(const win of [mainWindow,panelWindow,settingsWindow,playlistWindow])if(win&&!win.isDestroyed())win.webContents.send(channel,data);};
 function emitState(){broadcast('widget-state',{config:loadConfig(),snapshot,activeApps,caffeine:caffeineState,dark:nativeTheme.shouldUseDarkColors});}
 function protect(win){win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());win.webContents.on('render-process-gone',(_,details)=>writeLog('Renderer stopped: '+details.reason));}
 function applyConfig(){
  const c=loadConfig();nativeTheme.themeSource=c.theme;
- mainWindow?.setAlwaysOnTop(c.alwaysOnTop);mainWindow?.setOpacity(c.opacity);
- if(mainWindow){const [w,h]=mainWindow.getSize();if(w!==c.width)mainWindow.setSize(Math.round(c.width),h);}
+ syncPanelWindow(c);
+ for(const win of widgetWindows()){win.setAlwaysOnTop(c.alwaysOnTop);win.setOpacity(c.opacity);const [w,h]=win.getSize();if(w!==c.width)win.setSize(Math.round(c.width),h);}
  if(!smokeDir){
   // Squirrel installs each version into a versioned app-* directory. Register
   // its stable Update.exe launcher so auto-start survives app updates.
@@ -44,7 +48,7 @@ function applyConfig(){
  caffeine.configure(c);emitState();updateTray();
 }
 function updateTray(){if(!tray)return;tray.setContextMenu(Menu.buildFromTemplate([
- {label:'Spotify library',click:openPlaylists},{label:'Show widget',click:()=>mainWindow.show()},{label:'Settings',click:openSettings},
+ {label:'Spotify library',click:openPlaylists},{label:'Show widget',click:showWidgets},{label:'AI and music window',visible:!!loadConfig().splitWindows,click:()=>panelWindow?.show()},{label:'Settings',click:openSettings},
  {label:'Caffeine keep-awake',type:'checkbox',checked:!!caffeineState.enabled,click:()=>{saveConfig({enableKeepAwake:!caffeineState.enabled});caffeine.configure(loadConfig(),true);emitState();}},
  {type:'separator'},{label:'Quit',click:()=>app.quit()}
 ]));}
@@ -61,10 +65,28 @@ function createWindow(){
  x=Math.max(area.x,Math.min(x,area.x+area.width-c.width));y=Math.max(area.y,Math.min(y,area.y+area.height-80));
  mainWindow=new BrowserWindow({width:Math.round(c.width),height:540,x:Math.round(x),y:Math.round(y),minWidth:230,minHeight:40,frame:false,transparent:true,show:false,skipTaskbar:true,resizable:false,icon:path.join(__dirname,'icon.png'),webPreferences:{nodeIntegration:true,contextIsolation:false}});
  protect(mainWindow);mainWindow.loadFile(path.join(__dirname,'index.html'));
- mainWindow.once('ready-to-show',()=>{if(!smokeDir)mainWindow.show();emitState();});
+ mainWindow.once('ready-to-show',()=>{if(!smokeDir){mainWindow.show();if(panelWindow&&!panelWindow.isDestroyed()&&panelReady)panelWindow.show();}emitState();});
  mainWindow.on('move',()=>{clearTimeout(moveTimer);moveTimer=setTimeout(()=>{if(!quitting&&mainWindow){const [x,y]=mainWindow.getPosition();saveConfig({x,y});}},300);});
  mainWindow.on('close',e=>{if(!quitting&&loadConfig().closeToTray){e.preventDefault();mainWindow.hide();}});
- tray=new Tray(path.join(__dirname,'icon.png'));tray.setToolTip('Workday 3');tray.on('double-click',()=>mainWindow.show());updateTray();
+ tray=new Tray(path.join(__dirname,'icon.png'));tray.setToolTip('Workday 3');tray.on('double-click',showWidgets);updateTray();
+}
+// With "Separate countdown window" on, AI usage and Spotify live in their own
+// window. It starts just below the countdown and remembers where you put it.
+function syncPanelWindow(c){
+ if(!c.splitWindows){if(panelWindow&&!panelWindow.isDestroyed()){panelWindow.removeAllListeners('close');panelWindow.destroy();}panelWindow=null;return;}
+ if(panelWindow&&!panelWindow.isDestroyed()||!mainWindow)return;
+ const main=mainWindow.getBounds();
+ // The countdown window is about 90px tall once it has sized itself.
+ let x=c.panelX??main.x,y=c.panelY??main.y+100;
+ const area=screen.getDisplayMatching({x:Math.round(x),y:Math.round(y),width:Math.round(c.width),height:100}).workArea;
+ x=Math.max(area.x,Math.min(x,area.x+area.width-c.width));y=Math.max(area.y,Math.min(y,area.y+area.height-80));
+ panelWindow=new BrowserWindow({width:Math.round(c.width),height:300,x:Math.round(x),y:Math.round(y),minWidth:230,minHeight:40,frame:false,transparent:true,show:false,skipTaskbar:true,resizable:false,alwaysOnTop:c.alwaysOnTop,icon:path.join(__dirname,'icon.png'),webPreferences:{nodeIntegration:true,contextIsolation:false}});
+ protect(panelWindow);panelWindow.loadFile(path.join(__dirname,'index.html'),{query:{role:'panel'}});
+ panelReady=false;
+ panelWindow.once('ready-to-show',()=>{panelReady=true;if(!smokeDir&&mainWindow?.isVisible())panelWindow.show();emitState();});
+ panelWindow.on('move',()=>{clearTimeout(panelMoveTimer);panelMoveTimer=setTimeout(()=>{if(!quitting&&panelWindow&&!panelWindow.isDestroyed()){const [x,y]=panelWindow.getPosition();saveConfig({panelX:x,panelY:y});}},300);});
+ panelWindow.on('close',e=>{if(!quitting){e.preventDefault();panelWindow.hide();}});
+ panelWindow.on('closed',()=>{panelWindow=null;});
 }
 function jiggle(){return new Promise((resolve,reject)=>{
  const cmd='Add-Type -AssemblyName System.Windows.Forms; $widgetCursor=[System.Windows.Forms.Cursor]::Position; [System.Windows.Forms.Cursor]::Position=New-Object System.Drawing.Point(($widgetCursor.X+1),$widgetCursor.Y); Start-Sleep -Milliseconds 80; $widgetCursorNow=[System.Windows.Forms.Cursor]::Position; if (($widgetCursorNow.X -eq ($widgetCursor.X+1)) -and ($widgetCursorNow.Y -eq $widgetCursor.Y)) {[System.Windows.Forms.Cursor]::Position=$widgetCursor}';
@@ -80,10 +102,10 @@ const caffeine=new Caffeine(powerSaveBlocker,jiggle,state=>{
  if(lastCaffeineEnabled!==state.enabled){lastCaffeineEnabled=state.enabled;updateTray();}
 },Date.now,activityPulse);
 const caffeineApp=new CaffeineApp(undefined,Date.now,msg=>writeLog(msg));
-async function refreshQuota(){
+async function refreshQuota(force=false){
  if(quotaBusy)return;
  quotaBusy=true;
- try{snapshot=await fetchClaudeQuota();quotaAt=Date.now();emitState();}catch(e){writeLog('Quota error: '+e.message);}finally{quotaBusy=false;}
+ try{snapshot=await fetchClaudeQuota({force});quotaAt=Date.now();emitState();}catch(e){writeLog('Quota error: '+e.message);}finally{quotaBusy=false;}
 }
 function scanApps(){
  if(scanPending)return;scanPending=true;
@@ -96,22 +118,24 @@ ipcMain.on('get-config',(e)=>e.returnValue=loadConfig());
 ipcMain.handle('get-state',()=>({config:loadConfig(),snapshot,activeApps,caffeine:caffeineState,dark:nativeTheme.shouldUseDarkColors}));
 ipcMain.handle('save-settings',(_,patch)=>{const c=saveConfig(patch);applyConfig();return c;});
 ipcMain.on('open-settings',openSettings);
-ipcMain.on('hide-widget',()=>mainWindow.hide());
+ipcMain.on('toggle-panel',()=>{if(!panelWindow||panelWindow.isDestroyed())return;if(panelWindow.isVisible())panelWindow.hide();else panelWindow.show();});
+ipcMain.on('hide-widget',event=>BrowserWindow.fromWebContents(event.sender)?.hide());
 ipcMain.on('quit-widget',()=>app.quit());
 ipcMain.on('close-app',()=>mainWindow.close());
 ipcMain.on('resize-widget',(event,height)=>{
- if(event.sender!==mainWindow?.webContents||!Number.isFinite(height))return;
- const bounds=mainWindow.getBounds(),area=screen.getDisplayMatching(bounds).workArea;
+ const win=widgetWindows().find(w=>w.webContents===event.sender);
+ if(!win||!Number.isFinite(height))return;
+ const bounds=win.getBounds(),area=screen.getDisplayMatching(bounds).workArea;
  const h=Math.min(Math.max(40,Math.ceil(height)),area.height-12);
- if(Math.abs(bounds.height-h)>2){const y=Math.max(area.y,Math.min(bounds.y,area.y+area.height-h));mainWindow.setBounds({...bounds,height:h,y});}
+ if(Math.abs(bounds.height-h)>2){const y=Math.max(area.y,Math.min(bounds.y,area.y+area.height-h));win.setBounds({...bounds,height:h,y});}
 });
 function toggleCaffeine(){saveConfig({enableKeepAwake:!caffeineState.enabled});caffeine.configure(loadConfig(),true);emitState();return caffeine.status();}
 ipcMain.on('toggle-caffeine',toggleCaffeine);
 ipcMain.handle('toggle-caffeine-now',toggleCaffeine);
-ipcMain.handle('refresh-quota',async()=>{await refreshQuota();return snapshot;});
+ipcMain.handle('refresh-quota',async()=>{await refreshQuota(true);return snapshot;});
 ipcMain.handle('export-settings',async()=>{
  const {filePath,canceled}=await dialog.showSaveDialog(settingsWindow,{defaultPath:'workday-settings.json',filters:[{name:'JSON',extensions:['json']}]});
- if(canceled)return null;const c=loadConfig();delete c.credentials;delete c.encryptedCredentials;delete c.x;delete c.y;
+ if(canceled)return null;const c=loadConfig();delete c.credentials;delete c.encryptedCredentials;delete c.x;delete c.y;delete c.panelX;delete c.panelY;
  fs.writeFileSync(filePath,JSON.stringify(c,null,2));return filePath;
 });
 ipcMain.handle('import-settings',async()=>{
@@ -120,6 +144,24 @@ ipcMain.handle('import-settings',async()=>{
  delete c.credentials;delete c.encryptedCredentials;saveConfig(c);applyConfig();return loadConfig();
 });
 ipcMain.handle('diagnostics',()=>({version:app.getVersion(),configPath,logFile,providers:Object.fromEntries(Object.entries(snapshot.providers).map(([id,p])=>[id,{status:p.status,error:p.error,updatedAt:p.updatedAt}])),caffeine:caffeine.status(),apps:activeApps}));
+// "Box, box" radio voice: spoken once by Windows text-to-speech and kept in userData.
+// The widget adds the radio click, static and filter when it plays it.
+let boxVoicePending=null;
+function boxVoice(){
+ const file=path.join(app.getPath('userData'),'box-box-voice.wav');
+ if(fs.existsSync(file))return Promise.resolve(fs.readFileSync(file));
+ if(process.platform!=='win32')return Promise.resolve(null);
+ if(boxVoicePending)return boxVoicePending;
+ const script="Add-Type -AssemblyName System.Speech;$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;try{$s.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::Male)}catch{};$s.Rate=1;$s.SetOutputToWaveFile($env:BOX_VOICE_FILE);$s.Speak('Box, box.');$s.Dispose()";
+ boxVoicePending=new Promise(resolve=>execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{timeout:15000,windowsHide:true,env:{...process.env,BOX_VOICE_FILE:file}},err=>{
+  boxVoicePending=null;
+  if(err||!fs.existsSync(file)){writeLog('Box box voice unavailable: '+(err?.message||'no file'));resolve(null);return;}
+  resolve(fs.readFileSync(file));
+ }));
+ return boxVoicePending;
+}
+ipcMain.handle('box-box-voice',()=>boxVoice());
+ipcMain.on('test-box-box',()=>broadcast('box-box',{test:true}));
 nativeTheme.on('updated',()=>broadcast('system-theme',nativeTheme.shouldUseDarkColors));
 app.whenReady().then(()=>{
  createWindow();applyConfig();
@@ -130,7 +172,7 @@ app.whenReady().then(()=>{
  powerMonitor.on('on-battery',()=>{caffeine.battery=true;caffeine.reconcile();});
  powerMonitor.on('on-ac',()=>{caffeine.battery=false;caffeine.reconcile();});
  caffeine.battery=powerMonitor.isOnBatteryPower();caffeine.reconcile();
- screen.on('display-removed',()=>{const a=screen.getPrimaryDisplay().workArea;mainWindow.setPosition(a.x+20,a.y+20);});
+ screen.on('display-removed',()=>{const a=screen.getPrimaryDisplay().workArea;mainWindow.setPosition(a.x+20,a.y+20);if(panelWindow&&!panelWindow.isDestroyed())panelWindow.setPosition(a.x+20,a.y+140);});
  setInterval(()=>caffeine.reconcile(),1000);
  if(!smokeDir){
  caffeineApp.sync(loadConfig());setInterval(()=>caffeineApp.sync(loadConfig()),5000);
@@ -138,7 +180,7 @@ app.whenReady().then(()=>{
  setInterval(scanApps,6000);
  setInterval(()=>{if(Date.now()-quotaAt>=loadConfig().quotaRefresh*1000)refreshQuota();},5000);
  setInterval(()=>{if(loadConfig().showSpotify){pushSpotifyNowPlaying();pushSpotifyNextTrack();}},5000);
- setInterval(()=>{const c=loadConfig();if(c.enableRest&&Date.now()-restAt>=c.restMinutes*60000&&!caffeine.locked){restAt=Date.now();new Notification({title:'Time for a break',body:'Stand up, stretch and rest your eyes for a minute.',silent:false}).show();}},30000);
+ setInterval(()=>{const c=loadConfig();if(c.enableRest&&Date.now()-restAt>=c.restMinutes*60000&&!caffeine.locked){restAt=Date.now();new Notification({title:'Time for a break',body:'Stand up, stretch and rest your eyes for a minute.',silent:c.boxSound}).show();broadcast('box-box',{test:false});}},30000);
  }
 });
 app.on('before-quit',()=>{quitting=true;clearTimeout(moveTimer);caffeine.dispose();caffeineApp.dispose();});
@@ -208,7 +250,7 @@ ipcMain.on('spotify-disconnect', () => {
   playlists.clearLikedCache();
   broadcast('spotify-auth-changed',{connected:false});
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('spotify-next-track', null);
+    sendWidgets('spotify-next-track', null);
   }
 });
 
@@ -265,15 +307,15 @@ function pushSpotifyNowPlaying() {
         }
         spotifyLastKnownPaused = !!localData.paused;
         if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('spotify-update', localData);
+          sendWidgets('spotify-update', localData);
         }
       }).catch(() => {
         spotifyLastKnownPaused = !!localData.paused;
-        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('spotify-update', localData);
+        if (mainWindow && !mainWindow.isDestroyed()) sendWidgets('spotify-update', localData);
       });
     } else {
       spotifyLastKnownPaused = !!localData.paused;
-      mainWindow.webContents.send('spotify-update', localData);
+      sendWidgets('spotify-update', localData);
     }
   });
 }
@@ -282,7 +324,7 @@ function pushSpotifyNextTrack() {
   if (!spotifyAuth.isConnected() || !mainWindow || mainWindow.isDestroyed()) return;
   spotifyAuth.getNextTrack().then((next) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('spotify-next-track', next);
+      sendWidgets('spotify-next-track', next);
     }
   });
 }
