@@ -77,3 +77,54 @@ body.reduce-motion #spotifyBar .spotify-rollcall-name.active{animation:none!impo
 #spotifyBar.artist-weibird .spotify-progress-fill{background:linear-gradient(90deg,#FCD116,#4A90E2)}
 #spotifyBar .spotify-progress-fill{transition:none}
 #spotifyPopover{display:none!important}
+
+/* F1 car workday track: runs during work, pits at lunch and breaks, garage on rest days. */
+.race-defs{position:absolute;width:0;height:0;overflow:hidden}
+.race{--p:0;--car-w:88px;margin-top:2px}
+.race[hidden]{display:none}
+body.f1-track .stage-strip{font-size:9px;line-height:11px;margin-top:1px}
+body.f1-track .stage-strip span::before{display:none}
+body.f1-track[data-race=garage] .stage-strip{display:none}
+.race-track{position:relative;height:30px}
+.race-road,.race-done{position:absolute;left:0;bottom:3px;height:2px;border-radius:2px}
+.race-road{right:0;background:var(--line)}
+.race-done{background:var(--accent);width:calc((100% - var(--car-w)) * var(--p) + var(--car-w) - 6px)}
+.race-dash{position:absolute;left:0;right:0;bottom:0;height:1px;background:repeating-linear-gradient(90deg,var(--line) 0 6px,transparent 6px 14px);opacity:0}
+.race-flag{position:absolute;right:0;bottom:5px;width:8px;height:8px;background:repeating-conic-gradient(var(--text) 0 25%,transparent 0 50%) 0 0/4px 4px;opacity:0}
+.race-car-wrap{position:absolute;bottom:3px;width:var(--car-w);height:25px;left:calc((100% - var(--car-w)) * var(--p))}
+.race-car{display:block;width:100%;height:100%;overflow:visible}
+.race-wheel{transform-box:fill-box;transform-origin:center}
+.race-pit{position:absolute;left:-5px;right:-5px;bottom:0;height:25px;border:1px dashed var(--accent);border-bottom:0;border-radius:4px 4px 0 0;display:none}
+.race-pit i{position:absolute;top:-7px;left:5px;font-style:normal;font-size:8px;line-height:10px;font-weight:650;letter-spacing:.6px;background:var(--bg);color:var(--accent);padding:0 3px}
+.race-speed{position:absolute;left:-14px;bottom:9px;width:12px;height:1px;background:#00d2be;opacity:0}
+.race-speed.s2{left:-10px;bottom:16px;width:8px}
+.race-garage{position:relative;height:52px;margin-top:4px;border-radius:9px;background:var(--surface);overflow:hidden;display:none}
+.race-door{position:absolute;left:50%;top:6px;transform:translateX(-50%);width:150px;height:46px;border:1px solid var(--line);border-bottom:0;border-radius:7px 7px 0 0;background:repeating-linear-gradient(180deg,var(--bg) 0 6px,var(--surface) 6px 8px)}
+.race-garage .race-car{position:absolute;left:50%;bottom:3px;transform:translateX(-50%);width:110px;height:31px}
+.race-zz{position:absolute;right:10px;top:4px;font-size:9px;color:var(--muted)}
+.race-note{display:none;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums}
+.race[data-mode=run] .race-dash{opacity:1;animation:race-road .3s linear infinite}
+.race[data-mode=run] .race-car{animation:race-bob .16s ease-in-out infinite alternate}
+.race[data-mode=run] .race-wheel{animation:race-spin .22s linear infinite}
+.race[data-mode=run] .race-speed{animation:race-speed .4s linear infinite}
+.race[data-mode=run] .race-speed.s2{animation-delay:.15s}
+.race[data-mode=pit] .race-pit{display:block}
+.race[data-mode=finish] .race-flag{opacity:1}
+.race[data-mode=grid] .race-done{display:none}
+.race[data-mode=garage] .race-track{display:none}
+.race[data-mode=garage] .race-garage{display:block}
+.race[data-mode=garage] .race-note{display:flex}
+.race[data-mode=garage] .race-zz{animation:race-zz 2.4s ease-in-out infinite}
+body.reduce-motion .race *{animation:none!important}
+@keyframes race-road{to{background-position:-14px 0}}
+@keyframes race-bob{to{transform:translateY(-.6px)}}
+@keyframes race-spin{to{transform:rotate(360deg)}}
+@keyframes race-speed{from{transform:translateX(0);opacity:.8}to{transform:translateX(-22px);opacity:0}}
+@keyframes race-zz{0%,100%{opacity:.3;transform:translateY(2px)}50%{opacity:1;transform:translateY(-2px)}}
+
+/* Separate windows: the countdown window shows only the clock and F1 track,
+   the panel window shows AI usage and Spotify. */
+body[data-view=clock] .ai-section,body[data-view=clock] #spotifyBar,body[data-view=clock] .widget-footer,body[data-view=clock] #playlistButton{display:none!important}
+body[data-view=panel] .countdown,body[data-view=panel] .caffeine-row,body[data-view=panel] #headerCaffeine,body[data-view=panel] #layoutToggle{display:none!important}
+body[data-view=panel] .brand{font-size:12px;font-weight:600;color:var(--muted)}
+body[data-view=panel] .ai-section{padding-top:4px}

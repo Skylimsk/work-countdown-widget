@@ -5,6 +5,7 @@ A small always-on-top Windows widget for your workday:
 | | |
 |---|---|
 | ⏱ **Countdown** | Time until work starts, lunch, and home, with overtime pay |
+| 🏎 **F1 car** | A black-and-teal F1 car races along your workday, pits at breaks and rests in the garage on days off |
 | 🤖 **AI usage** | Remaining limits for Claude, Codex / ChatGPT and Antigravity |
 | ☕ **Caffeine** | Keeps your PC awake during work hours |
 | 🔔 **Break reminders** | A nudge to stand up every 30 minutes |
@@ -32,6 +33,8 @@ A small always-on-top Windows widget for your workday:
 | – Minus | Hide to the tray |
 
 **Tray menu:** Show widget · Settings · Spotify library · Caffeine keep-awake · Quit
+
+**Separate countdown window** (Settings → Appearance, on by default): the countdown and F1 car get their own small window, and AI usage and Spotify move to a second **AI and music** window. Move, hide (–) or show each one on its own; *Show widget* in the tray brings both back. Turn it off to go back to one window.
 
 **Layouts** (Settings → Appearance):
 
@@ -68,6 +71,21 @@ overtime   = hours × hourly pay × multiplier (default 1.5×)
 
 Currencies: MYR, USD, SGD, TWD, CNY.
 
+### 🏎 F1 car track
+
+A small black-and-teal F1 car sits above the Start / Lunch / Home labels:
+
+| When | The car |
+|---|---|
+| Working | Drives along the track; how far it has gone is how far through your shift you are |
+| Lunch | Stops in the **PIT** box |
+| Break reminder | Pulls into the pit with **BOX BOX** for a minute |
+| Before the shift | Waits on the grid |
+| After the shift | Waits at the chequered flag (keeps racing during overtime) |
+| Day off | Parked in the garage, with the next shift and how long until it starts |
+
+When a break reminder fires, the widget also plays a team-radio style **"Box, box"** call: a radio chirp, static, and the words read by Windows' own text-to-speech through a radio filter (the voice is made once and kept in your settings folder). Turn the car off in **Settings → Appearance**, and the sound off in **Settings → System & alerts**, where *Play "Box, box"* lets you hear it. **Reduce motion** stops the animation.
+
 ### 🤖 AI usage cards
 
 One card is shown at a time and rotates every 6 seconds. Hover to pause, or use the arrows/dots. Click a card header to collapse it.
@@ -86,7 +104,7 @@ Each card can be set to:
 
 If a refresh fails, the card keeps the last good reading and marks it **Cached**.
 
-> **Claude is checked at most once every 5 minutes.** Anthropic rate-limits its usage endpoint, and this keeps the card from being blocked.
+> **Claude is checked at most once every 5 minutes.** Anthropic rate-limits its usage endpoint, and this keeps the card from being blocked. **Refresh** skips that wait (at most once every 30 seconds), so a limit you just reset shows straight away. A reading whose reset time has passed is re-checked within a minute, and while a limit is used up the card checks every 2 minutes.
 
 ### ☕ Caffeine
 

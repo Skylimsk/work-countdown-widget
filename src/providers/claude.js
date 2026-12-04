@@ -8,6 +8,12 @@ const SOURCE = 'anthropic_oauth_api';
 // providers more often than this endpoint should be polled, so cache Claude
 // independently of the global refresh interval.
 const MIN_REFRESH_MS = 5 * 60 * 1000;
+// Pressing Refresh may skip the cache, but never more often than this.
+const FORCED_REFRESH_MS = 30 * 1000;
+// A reading whose reset time has passed is out of date: re-check soon.
+const EXPIRED_REFRESH_MS = 60 * 1000;
+// While a limit is used up, check more often so a reset shows up quickly.
+const EXHAUSTED_REFRESH_MS = 2 * 60 * 1000;
 let lastAttemptAt = 0;
 let lastResult = null;
 
@@ -74,9 +80,19 @@ function parseUsage(parsed) {
 
 // Fetches quota purely based on OAuth credential availability — never gated on
 // whether the Claude.exe process happens to be running.
-function fetchClaudeProvider() {
+// How long the last reading may be reused before asking Anthropic again.
+function cacheWindowMs(result, now, force) {
+  if (force) return FORCED_REFRESH_MS;
+  if (!result || result.status !== 'ok') return MIN_REFRESH_MS;
+  const metrics = [result.metrics?.session, result.metrics?.weekly].filter(Boolean);
+  if (metrics.some(m => { const t = Date.parse(m.resetAt); return Number.isFinite(t) && t <= now; })) return EXPIRED_REFRESH_MS;
+  if (metrics.some(m => m.remaining === 0)) return EXHAUSTED_REFRESH_MS;
+  return MIN_REFRESH_MS;
+}
+
+function fetchClaudeProvider({ force = false } = {}) {
   const now = Date.now();
-  if (lastResult && now - lastAttemptAt < MIN_REFRESH_MS) {
+  if (lastResult && now - lastAttemptAt < cacheWindowMs(lastResult, now, force)) {
     // A reading from the last few minutes is still current, so keep it
     // "ok"; the widget only labels data "Cached" when a refresh failed.
     return Promise.resolve(lastResult);
@@ -129,4 +145,4 @@ function fetchClaudeProvider() {
   });
 }
 
-module.exports = { fetchClaudeProvider };
+module.exports = { fetchClaudeProvider, cacheWindowMs, parseUsage };
